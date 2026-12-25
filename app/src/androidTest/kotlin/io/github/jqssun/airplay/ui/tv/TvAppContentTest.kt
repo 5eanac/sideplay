@@ -31,7 +31,6 @@ class TvAppContentTest {
             playbackSurface = { tag("playback_surface") },
             firstRun = { tag("s_firstrun") },
             idle = { connecting -> tag(if (connecting) "s_idle_connecting" else "s_idle") },
-            pin = { code -> tag("s_pin_$code") },
             mirroring = { tag("s_mirroring") },
             video = { tag("s_video") },
             audio = { tag("s_audio") },
@@ -44,7 +43,6 @@ class TvAppContentTest {
     @Test fun idleConnecting() { show(TvScreen.Idle(true)); rule.onNodeWithTag("s_idle_connecting").assertIsDisplayed() }
     @Test fun idleSettingsRoute() { show(TvScreen.Idle(false), TvRoute.SETTINGS); rule.onNodeWithTag("s_settings").assertIsDisplayed() }
     @Test fun idleTroubleshootingRoute() { show(TvScreen.Idle(false), TvRoute.TROUBLESHOOTING); rule.onNodeWithTag("s_troubleshooting").assertIsDisplayed() }
-    @Test fun pin() { show(TvScreen.Pin("1234")); rule.onNodeWithTag("s_pin_1234").assertIsDisplayed() }
     @Test fun firstRun() { show(TvScreen.FirstRun); rule.onNodeWithTag("s_firstrun").assertIsDisplayed() }
     @Test fun audio() { show(TvScreen.Audio); rule.onNodeWithTag("s_audio").assertIsDisplayed() }
 

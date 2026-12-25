@@ -13,7 +13,6 @@ extern "C" {
 #include "raop.h"
 #include "dnssd.h"
 #include "logger.h"
-#include "pairing.h"
 #include "android_raop_callbacks.h"
 #include "android_dnssd_shim.h"
 }
@@ -49,7 +48,7 @@ JNIEXPORT jlong JNICALL
 Java_io_github_jqssun_airplay_bridge_NativeBridge_nativeInit(
         JNIEnv *env, jobject thiz,
         jobject callback, jbyteArray hwAddr, jstring name, jstring keyFile,
-        jboolean nohold, jboolean requirePin, jint pinArg) {
+        jboolean nohold, jstring password) {
 
     server_ctx_t *ctx = new server_ctx_t();
 
@@ -58,7 +57,9 @@ Java_io_github_jqssun_airplay_bridge_NativeBridge_nativeInit(
     env->GetByteArrayRegion(hwAddr, 0, hw_len, (jbyte *)ctx->hw_addr);
 
     android_callbacks_init(&ctx->cb_ctx, env, callback);
-    ctx->cb_ctx.require_pin = requirePin ? 1 : 0;
+    const char *password_c = env->GetStringUTFChars(password, NULL);
+    snprintf(ctx->cb_ctx.password, sizeof(ctx->cb_ctx.password), "%s", password_c ? password_c : "");
+    if (password_c) env->ReleaseStringUTFChars(password, password_c);
     android_callbacks_fill(&ctx->callbacks, &ctx->cb_ctx);
 
     ntp_global_init();
@@ -88,20 +89,10 @@ Java_io_github_jqssun_airplay_bridge_NativeBridge_nativeInit(
         LOGE("raop_init2 failed: %d", ret);
     }
 
-    if (requirePin) {
-        /* avoid UxPlay's random-PIN retry path: use one random PIN for this server run */
-        /* the service passes a per-install pin: iphones cache the code, so a new one per run locks them out */
-        int pin = (pinArg >= 0 && pinArg <= 9999) ? (int) pinArg : random_pin();
-        if (pin < 0) {
-            LOGE("Failed to generate random pin");
-            pin = 1234;
-        }
-        raop_set_plist(ctx->raop, "pin", pin + 10000);
-    }
-
     /* shim dnssd_init only builds txt records; kotlin does the actual nsd registration */
     int dns_err = 0;
-    unsigned char pin_pw = requirePin ? 1 : 0;
+    /* 3 = fixed password (value from UxPlay): tells senders to ask for it */
+    unsigned char pin_pw = ctx->cb_ctx.password[0] ? 3 : 0;
     ctx->dnssd = dnssd_init(name_c, (int)strlen(name_c), ctx->hw_addr, 6, pin_pw, &dns_err);
     if (!ctx->dnssd) {
         LOGE("dnssd_init failed: %d", dns_err);

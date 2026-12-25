@@ -124,6 +124,8 @@ set(BRIDGE_SOURCES
     # used by patch 0010 (macOS Music)
     ${CMAKE_CURRENT_SOURCE_DIR}/fairplay_v2.c
     ${CMAKE_CURRENT_SOURCE_DIR}/sdp_audio.c
+    # used by patch 0012 (require password)
+    ${CMAKE_CURRENT_SOURCE_DIR}/access_password.c
 )
 
 # ---------- Final shared library ----------

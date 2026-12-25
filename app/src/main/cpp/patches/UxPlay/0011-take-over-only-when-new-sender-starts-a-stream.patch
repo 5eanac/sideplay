@@ -1,0 +1,19 @@
+diff --git a/lib/raop.c b/lib/raop.c
+index ef6be3d..4be1796 100644
+--- a/lib/raop.c
++++ b/lib/raop.c
+@@ -276,7 +276,13 @@ conn_request(void *ptr, http_request_t *request, http_response_t **response) {
+     hls_request =  (host && !cseq && !client_session_id);
+ 
+     if (conn->connection_type == CONNECTION_TYPE_UNKNOWN) {
+-        if (cseq || ble) {
++        if ((cseq || ble) && httpd_nohold(raop->httpd) && strcmp(method, "ANNOUNCE") && strcmp(method, "SETUP")
++            && httpd_count_connection_type(raop->httpd, CONNECTION_TYPE_RAOP)) {
++            /* the newest sender wins, but only once it starts a stream: one that only looks the
++             * receiver up (OPTIONS, /info, /fp-setup) must not stop playback. it stays
++             * unidentified, so its own takeover later does not remove it */
++            logger_log(raop->logger, LOGGER_DEBUG, "new connection %p waits: no stream requested yet", ptr);
++        } else if (cseq || ble) {
+             if (httpd_count_connection_type(raop->httpd, CONNECTION_TYPE_RAOP)) {
+                 char ipaddr[40] = { '\0' };
+                 utils_ipaddress_to_string(conn->remotelen, conn->remote, conn->zone_id, ipaddr, (int) (sizeof(ipaddr)));

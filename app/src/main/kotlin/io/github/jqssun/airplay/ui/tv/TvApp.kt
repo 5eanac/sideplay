@@ -43,7 +43,6 @@ fun TvAppContent(
     playbackSurface: @Composable () -> Unit,
     firstRun: @Composable () -> Unit,
     idle: @Composable (connecting: Boolean) -> Unit,
-    pin: @Composable (code: String) -> Unit,
     mirroring: @Composable () -> Unit,
     video: @Composable () -> Unit,
     audio: @Composable () -> Unit,
@@ -66,7 +65,6 @@ fun TvAppContent(
                 TvRoute.SETTINGS -> settings()
                 TvRoute.TROUBLESHOOTING -> troubleshooting()
             }
-            is TvScreen.Pin -> pin(screen.code)
             TvScreen.Mirroring -> mirroring()
             TvScreen.Video -> video()
             TvScreen.Audio -> audio()
@@ -88,7 +86,6 @@ fun TvApp(
     val audioOnly by viewModel.audioOnly.collectAsState()
     val videoActive by viewModel.videoPlaybackActive.collectAsState()
     val videoPending by viewModel.videoSessionPending.collectAsState()
-    val pinCode by viewModel.pinCode.collectAsState()
     val serverName by viewModel.serverName.collectAsState()
     val lanAddress by viewModel.lanAddress.collectAsState()
     val serverState by viewModel.serverState.collectAsState()
@@ -102,7 +99,7 @@ fun TvApp(
         onPauseOrDispose { }
     }
 
-    val screen = resolveTvScreen(TvSession(firstRunDone, connections, mirroring, audioOnly, videoActive, videoPending, pinCode))
+    val screen = resolveTvScreen(TvSession(firstRunDone, connections, mirroring, audioOnly, videoActive, videoPending))
     // a session ends any settings visit, so the next idle starts at home
     LaunchedEffect(screen !is TvScreen.Idle) { if (screen !is TvScreen.Idle) route = TvRoute.HOME }
 
@@ -142,7 +139,6 @@ fun TvApp(
                     onRetry = { viewModel.startServer() },
                 )
             },
-            pin = { code -> TvPinScreen(code, onDismiss = { viewModel.dismissPin() }) },
             mirroring = { TvMirroringOverlay(onDisconnect = { viewModel.disconnectAll() }) },
             video = {
                 val title by viewModel.videoTitle.collectAsState()
@@ -165,12 +161,12 @@ fun TvApp(
                 TvAudioScreen(track.title, track.artist, track.album, track.coverArt)
             },
             settings = {
-                val requirePin by viewModel.requirePin.collectAsState()
+                val requirePassword by viewModel.requirePassword.collectAsState()
                 val boot by viewModel.bootAutoStart.collectAsState()
                 TvSettingsScreen(
-                    state = TvSettingsState(serverName, requirePin, boot, h265),
+                    state = TvSettingsState(serverName, requirePassword, boot, h265),
                     onRename = { viewModel.setServerName(it) },
-                    onRequirePin = { viewModel.setRequirePin(it) },
+                    onPassword = { if (it != null) viewModel.setPassword(it) else viewModel.clearPassword() },
                     onBootAutoStart = { viewModel.setBootAutoStart(it) },
                     onH265 = { viewModel.setH265Enabled(it) },
                     onOpenTroubleshooting = { route = TvRoute.TROUBLESHOOTING },

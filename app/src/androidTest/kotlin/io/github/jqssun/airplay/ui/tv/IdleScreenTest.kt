@@ -72,11 +72,6 @@ class IdleScreenTest {
         rule.onNodeWithTag("idle_ip").assertDoesNotExist()
     }
 
-    @Test fun pinScreenShowsCode() {
-        rule.setContent { TvPinScreen("4821", onDismiss = {}) }
-        rule.onNodeWithTag("pin_code").assertTextContains("4821")
-    }
-
     @Test fun guidedShowsAppSettingsButtonAndSteps() {
         var opened = false
         show(access = OverlayAccess.GUIDED, onAllow = { opened = true })

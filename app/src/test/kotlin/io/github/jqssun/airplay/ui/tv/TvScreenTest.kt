@@ -6,7 +6,7 @@ import org.junit.Test
 class TvScreenTest {
     private val idle = TvSession(
         firstRunDone = true, connectionCount = 0, mirroringActive = false, audioOnly = false,
-        videoPlaybackActive = false, videoSessionPending = false, pinCode = null,
+        videoPlaybackActive = false, videoSessionPending = false,
     )
 
     @Test fun nothingHappeningIsIdle() = assertEquals(TvScreen.Idle(connecting = false), resolveTvScreen(idle))
@@ -34,11 +34,4 @@ class TvScreenTest {
 
     @Test fun videoWinsOverMirroring() =
         assertEquals(TvScreen.Video, resolveTvScreen(idle.copy(connectionCount = 1, mirroringActive = true, videoPlaybackActive = true)))
-
-    // the iphone closes the connection that requested the pin before the user types it
-    @Test fun pinShownEvenWithoutConnection() =
-        assertEquals(TvScreen.Pin("1234"), resolveTvScreen(idle.copy(pinCode = "1234")))
-
-    @Test fun pinWinsOverEverything() =
-        assertEquals(TvScreen.Pin("1234"), resolveTvScreen(idle.copy(connectionCount = 1, videoPlaybackActive = true, pinCode = "1234")))
 }

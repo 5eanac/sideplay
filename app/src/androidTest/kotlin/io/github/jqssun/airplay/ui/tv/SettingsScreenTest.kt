@@ -27,18 +27,19 @@ import org.junit.Test
 class SettingsScreenTest {
     @get:Rule val rule = createAndroidComposeRule<ComponentActivity>()
 
-    private val state = TvSettingsState("Living Room TV", requirePin = false, bootAutoStart = true, h265Enabled = true)
+    private val state = TvSettingsState("Living Room TV", requirePassword = false, bootAutoStart = true, h265Enabled = true)
 
     private fun show(
-        onRename: (String) -> Unit = {}, onPin: (Boolean) -> Unit = {}, onTs: () -> Unit = {}, onBack: () -> Unit = {},
+        onRename: (String) -> Unit = {}, onTs: () -> Unit = {}, onBack: () -> Unit = {},
+        onPassword: (String?) -> Unit = {}, onBoot: (Boolean) -> Unit = {}, state: TvSettingsState = this.state,
     ) = rule.setContent {
-        TvSettingsScreen(state, onRename, onPin, {}, {}, onTs, onBack)
+        TvSettingsScreen(state, onRename, onPassword, onBoot, {}, onTs, onBack)
     }
 
     @Test fun dpadDownReachesEveryRowInOrder() {
         show()
         rule.onNodeWithTag("setting_name").assertIsFocused()
-        listOf("setting_pin", "setting_boot", "setting_h265", "setting_troubleshooting").forEach { tag ->
+        listOf("setting_password", "setting_boot", "setting_h265", "setting_troubleshooting").forEach { tag ->
             rule.onNode(isFocused()).performKeyInput { pressKey(Key.DirectionDown) }
             // focused but squashed or clipped off-screen is unusable on a tv
             rule.onNodeWithTag(tag).assertIsFocused().assertIsDisplayed().assertHeightIsAtLeast(56.dp)
@@ -46,10 +47,29 @@ class SettingsScreenTest {
     }
 
     @Test fun toggleCallsBackWithNewValue() {
-        var pin: Boolean? = null
-        show(onPin = { pin = it })
-        rule.onNodeWithTag("setting_pin").performClick()
-        assertEquals(true, pin)
+        var boot: Boolean? = null
+        show(onBoot = { boot = it })
+        rule.onNodeWithTag("setting_boot").performClick()
+        assertEquals(false, boot)
+    }
+
+    @Test fun passwordIsOnlyRequiredOnceAValidOneIsSaved() {
+        val saved = mutableListOf<String?>()
+        show(onPassword = { saved += it })
+        rule.onNodeWithTag("setting_password").performClick()
+        assertEquals(emptyList<String?>(), saved)
+        rule.onNodeWithTag("password_field").performTextReplacement("123 ")
+        rule.onNodeWithTag("password_save").assertIsNotEnabled()
+        rule.onNodeWithTag("password_field").performTextReplacement("1234 ")
+        rule.onNodeWithTag("password_save").performClick()
+        assertEquals(listOf<String?>("1234"), saved)
+    }
+
+    @Test fun turningPasswordOffClearsIt() {
+        val saved = mutableListOf<String?>()
+        show(onPassword = { saved += it }, state = state.copy(requirePassword = true))
+        rule.onNodeWithTag("setting_password").performClick()
+        assertEquals(listOf<String?>(null), saved)
     }
 
     @Test fun troubleshootingOpens() {

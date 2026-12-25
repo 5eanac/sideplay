@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -43,7 +44,9 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import io.github.jqssun.airplay.AirPlayPassword
 import io.github.jqssun.airplay.R
 import io.github.jqssun.airplay.ServerName
 import io.github.jqssun.airplay.ui.requestFocusUntilLanded
@@ -51,7 +54,7 @@ import kotlinx.coroutines.launch
 
 data class TvSettingsState(
     val serverName: String,
-    val requirePin: Boolean,
+    val requirePassword: Boolean,
     val bootAutoStart: Boolean,
     val h265Enabled: Boolean,
 )
@@ -68,16 +71,17 @@ data class TvTroubleshootingState(
 fun TvSettingsScreen(
     state: TvSettingsState,
     onRename: (String) -> Unit,
-    onRequirePin: (Boolean) -> Unit,
+    onPassword: (String?) -> Unit, // null = stop requiring one
     onBootAutoStart: (Boolean) -> Unit,
     onH265: (Boolean) -> Unit,
     onOpenTroubleshooting: () -> Unit,
     onBack: () -> Unit,
 ) {
     var renaming by remember { mutableStateOf(false) }
+    var settingPassword by remember { mutableStateOf(false) }
     val firstRow = remember { FocusRequester() }
     LaunchedEffect(Unit) { firstRow.requestFocusUntilLanded() }
-    BackHandler(enabled = !renaming) { onBack() }
+    BackHandler(enabled = !renaming && !settingPassword) { onBack() }
 
     // scrolls so rows keep their height on short screens; focus brings rows into view
     Column(
@@ -89,7 +93,9 @@ fun TvSettingsScreen(
         SettingRow(stringResource(R.string.tv_setting_name), "setting_name", Modifier.focusRequester(firstRow), onClick = { renaming = true }) {
             Text(state.serverName, color = Color.White.copy(alpha = 0.7f))
         }
-        SwitchRow(stringResource(R.string.tv_setting_pin), "setting_pin", state.requirePin, onRequirePin)
+        SwitchRow(stringResource(R.string.tv_setting_password), "setting_password", state.requirePassword,
+            onChange = { on -> if (on) settingPassword = true else onPassword(null) },
+            description = stringResource(R.string.tv_setting_password_desc))
         SwitchRow(stringResource(R.string.tv_setting_boot), "setting_boot", state.bootAutoStart, onBootAutoStart)
         SwitchRow(stringResource(R.string.tv_setting_h265), "setting_h265", state.h265Enabled, onH265,
             description = stringResource(R.string.tv_setting_h265_desc))
@@ -97,6 +103,7 @@ fun TvSettingsScreen(
     }
 
     if (renaming) RenameDialog(state.serverName, onDismiss = { renaming = false }, onSave = { renaming = false; onRename(it) })
+    if (settingPassword) PasswordDialog(onDismiss = { settingPassword = false }, onSave = { settingPassword = false; onPassword(it) })
 }
 
 @Composable
@@ -147,6 +154,36 @@ private fun RenameDialog(current: String, onDismiss: () -> Unit, onSave: (String
                 onClick = { onSave(ServerName.choose(text, null, null)) },
                 enabled = text.isNotBlank(),
                 modifier = Modifier.tvFocus().testTag("rename_save"),
+            ) { Text(stringResource(R.string.tv_save)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.tvFocus()) { Text(stringResource(R.string.tv_cancel)) }
+        },
+    )
+}
+
+@Composable
+private fun PasswordDialog(onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var text by remember { mutableStateOf("") }
+    // tv keyboards like to add a trailing space, which would be impossible to spot later
+    val password = text.trim()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.tv_setting_password)) },
+        text = {
+            // shown while typing: it is entered once with a remote and then typed on another device
+            OutlinedTextField(
+                value = text, onValueChange = { text = it }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                supportingText = { Text(stringResource(R.string.tv_password_rules, AirPlayPassword.MIN_LENGTH)) },
+                modifier = Modifier.testTag("password_field"),
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onSave(password) },
+                enabled = AirPlayPassword.isValid(password),
+                modifier = Modifier.tvFocus().testTag("password_save"),
             ) { Text(stringResource(R.string.tv_save)) }
         },
         dismissButton = {

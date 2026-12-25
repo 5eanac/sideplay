@@ -6,8 +6,6 @@
     <string name="notification_channel">AirPlay Service</string>
     <string name="notification_title">Sideplay is running</string>
     <string name="notification_text">Accepting AirPlay connections</string>
-    <string name="notification_pin_title">AirPlay PIN Required</string>
-    <string name="notification_pin_text">PIN: %1$s</string>
 
     <!-- Tabs -->
 
@@ -57,7 +55,6 @@
     <string name="tv_prompt_channel">Connection prompts</string>
     <string name="tv_idle_keep_open">Keep Sideplay open to receive the picture</string>
     <string name="tv_settings">Settings</string>
-    <string name="tv_pin_title">Enter this code on your device</string>
     <string name="tv_mirroring_connected">Device connected</string>
     <string name="tv_disconnect_title">Disconnect this device?</string>
     <string name="tv_disconnect">Disconnect</string>
@@ -65,7 +62,9 @@
     <string name="tv_video_loading">Loading video</string>
     <string name="tv_audio_fallback_title">Playing audio from your device</string>
     <string name="tv_setting_name">TV name</string>
-    <string name="tv_setting_pin">Require a code to connect</string>
+    <string name="tv_setting_password">Require a password to connect</string>
+    <string name="tv_setting_password_desc">Devices ask for your password before they can play.</string>
+    <string name="tv_password_rules">At least %1$d letters, digits or symbols</string>
     <string name="tv_setting_boot">Start when the TV turns on</string>
     <string name="tv_setting_h265">Use H.265 (HEVC)</string>
     <string name="tv_setting_h265_desc">Better picture at the same bandwidth. Turn off if mirroring stutters.</string>

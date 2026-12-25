@@ -1,6 +1,5 @@
 package io.github.jqssun.airplay.ui.tv
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,7 +30,6 @@ import io.github.jqssun.airplay.ui.requestFocusUntilLanded
 import kotlinx.coroutines.delay
 
 val TvBackground = Color(0xFF101418)
-const val PIN_TIMEOUT_MS = 120_000L
 // ios keeps an idle control connection open after a session ends; don't claim "connecting" forever
 const val CONNECTING_LABEL_MS = 10_000L
 private val TvMuted = Color.White.copy(alpha = 0.7f)
@@ -127,26 +125,5 @@ private fun Step(n: Int, text: String) {
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("$n", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.primary)
         Text(text, style = MaterialTheme.typography.headlineSmall, color = Color.White)
-    }
-}
-
-@Composable
-fun TvPinScreen(code: String, onDismiss: () -> Unit) {
-    BackHandler { onDismiss() }
-    // the service keeps a cancelled pin until a stream starts; give up after a while
-    LaunchedEffect(code) {
-        delay(PIN_TIMEOUT_MS)
-        onDismiss()
-    }
-    Box(Modifier.fillMaxSize().background(TvBackground), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(24.dp)) {
-            Text(stringResource(R.string.tv_pin_title), style = MaterialTheme.typography.headlineMedium, color = TvMuted)
-            Text(
-                code,
-                style = MaterialTheme.typography.displayLarge,
-                color = Color.White,
-                modifier = Modifier.testTag("pin_code"),
-            )
-        }
     }
 }

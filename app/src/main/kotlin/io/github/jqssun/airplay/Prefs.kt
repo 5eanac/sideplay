@@ -34,7 +34,8 @@ object Prefs {
     const val RESOLUTION = "resolution"; const val DEF_RESOLUTION = AUTO
     const val MAX_FPS = "max_fps"; const val DEF_MAX_FPS = 60
     const val OVERSCANNED = "overscanned"; const val DEF_OVERSCANNED = false
-    const val REQUIRE_PIN = "require_pin"; const val DEF_REQUIRE_PIN = false
+    const val REQUIRE_PASSWORD = "require_password"; const val DEF_REQUIRE_PASSWORD = false
+    const val AIRPLAY_PASSWORD = "airplay_password"; const val DEF_AIRPLAY_PASSWORD = ""
     const val ALLOW_NEW_CONN = "allow_new_conn"; const val DEF_ALLOW_NEW_CONN = true
     const val AUDIO_LATENCY_MS = "audio_latency_ms"; const val DEF_AUDIO_LATENCY_MS = -1
     const val DEBUG_ENABLED = "debug_enabled"; const val DEF_DEBUG_ENABLED = false
@@ -47,5 +48,4 @@ object Prefs {
     const val ADVERTISE_AUDIO = "advertise_audio"; const val DEF_ADVERTISE_AUDIO = true
     const val LAUNCH_ON_CONNECT = "launch_on_connect"; const val DEF_LAUNCH_ON_CONNECT = true
     const val FIRST_RUN_DONE = "first_run_done"; const val DEF_FIRST_RUN_DONE = false
-    const val PAIRING_PIN = "pairing_pin"; const val DEF_PAIRING_PIN = -1
 }

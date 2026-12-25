@@ -176,14 +176,6 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
 
     var logCallback: ((String) -> Unit)? = null
 
-    private val pinRelay = PinRelay { pin -> pinCallback?.invoke(pin) }
-    var pinCallback: ((String?) -> Unit)? = null
-        set(value) {
-            field = value
-            // ui replay only: binding the activity must not mint a new native pin
-            value?.invoke(pinRelay.current)
-        }
-
     private fun log(msg: String) {
         Log.i(TAG, msg)
         logCallback?.invoke(msg)
@@ -361,7 +353,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         val hwAddr = getHwAddr()
         val keyFile = filesDir.resolve("airplay.pem").absolutePath
         val nohold = prefs.getBoolean(Prefs.ALLOW_NEW_CONN, Prefs.DEF_ALLOW_NEW_CONN)
-        val requirePin = prefs.getBoolean(Prefs.REQUIRE_PIN, Prefs.DEF_REQUIRE_PIN)
+        val password = if (requiresPassword()) prefs.getString(Prefs.AIRPLAY_PASSWORD, null).orEmpty() else Prefs.DEF_AIRPLAY_PASSWORD
 
         // oboe's OpenSL ES backend (pre-AAudio devices, API < 27) can't discover native
         // rate / burst size itself; feed it AudioManager values so low-latency buffer
@@ -371,11 +363,7 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
             audioManager.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull() ?: 0,
             audioManager.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER)?.toIntOrNull() ?: 0
         )
-        val pinResult = PersistentPin.resolve(prefs.getInt(Prefs.PAIRING_PIN, Prefs.DEF_PAIRING_PIN)) {
-            java.security.SecureRandom().nextInt(10_000)
-        }
-        if (pinResult.generated) prefs.edit().putInt(Prefs.PAIRING_PIN, pinResult.pin).apply()
-        nativeHandle = NativeBridge.nativeInit(this, hwAddr, effectiveName, keyFile, nohold, requirePin, pinResult.pin)
+        nativeHandle = NativeBridge.nativeInit(this, hwAddr, effectiveName, keyFile, nohold, password)
         if (nativeHandle == 0L) {
             log("Native init failed")
             _failStart()
@@ -597,8 +585,6 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     }
 
     override fun onVideoPlay(location: String, startPositionSeconds: Float) {
-        // hls casting never hits onAudioFormat/onVideoSize, so pairing would leave the pin up
-        clearPin()
         _videoLocation.value = location
         _videoPlaySeq.value++
         _videoPollSuppressed = false
@@ -624,7 +610,6 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     override fun onVideoStop() = _endVideoPlayback("AirPlay Video stopped")
 
     override fun onAudioFormat(ct: Int, spf: Int, usingScreen: Boolean) {
-        clearPin()
         audioRenderer.start()
         audioRenderer.setFormat(ct, spf)
         if (!usingScreen) _setPlaying(true)
@@ -636,7 +621,6 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     }
 
     override fun onVideoSize(srcW: Float, srcH: Float, w: Float, h: Float) {
-        clearPin()
         if (w > 0 && h > 0) {
             _videoAspect.value = w / h
             _videoResolution.value = "${w.toInt()}x${h.toInt()}"
@@ -727,9 +711,6 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         _connectionCount.value++
         log("Client connected (${_connectionCount.value})")
         if (!firstConnection) return
-        // conn_init is only a tcp pre-auth signal. pin-required sessions must wait for
-        // onDisplayPin, otherwise the server ui can move before the client pin is current
-        if (requiresPin()) return
         if (!shouldLaunchOnConnect()) return
         launchMainActivity()
     }
@@ -769,18 +750,6 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
 
     override fun onConnectionReset(reason: Int) {
         log("Connection reset: $reason")
-    }
-
-    override fun onDisplayPin(pin: String) {
-        // a new pin is the sync point with the client prompt: show every new value immediately
-        if (pinRelay.current == pin) return
-        pinRelay.display(pin)
-        _updateMediaNotification()
-    }
-
-    override fun onPinPaired() {
-        log("PIN pairing completed")
-        clearPin()
     }
 
     override fun onMetadata(data: ByteArray) {
@@ -945,16 +914,6 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         _mainHandler.post { dacpPlayer.refresh() }
     }
 
-    private fun clearPin() {
-        pinRelay.clear()
-        _updateMediaNotification()
-    }
-
-    fun acknowledgePin() {
-        pinRelay.acknowledge()
-        _updateMediaNotification()
-    }
-
     // helpers
 
     private fun getHwAddr(): ByteArray {
@@ -1033,8 +992,8 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         foregroundStarted = true
     }
 
-    private fun requiresPin(): Boolean {
-        return prefs.getBoolean(Prefs.REQUIRE_PIN, Prefs.DEF_REQUIRE_PIN)
+    private fun requiresPassword(): Boolean {
+        return prefs.getBoolean(Prefs.REQUIRE_PASSWORD, Prefs.DEF_REQUIRE_PASSWORD)
     }
 
     private fun shouldLaunchOnConnect(): Boolean {
@@ -1067,14 +1026,8 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
                 builder.addAction(android.R.drawable.ic_media_next, "Next", _mediaAction(ACTION_NEXT))
             }
         } else {
-            if (pinRelay.current != null) {
-                // passive handoff only: do not launch/reorder the activity during pin auth
-                builder.setContentTitle(getString(R.string.notification_pin_title))
-                    .setContentText(getString(R.string.notification_pin_text, pinRelay.current))
-            } else {
-                builder.setContentTitle(getString(R.string.notification_title))
-                    .setContentText(getString(R.string.notification_text))
-            }
+            builder.setContentTitle(getString(R.string.notification_title))
+                .setContentText(getString(R.string.notification_text))
         }
         return builder.build()
     }

@@ -11,8 +11,7 @@ object NativeBridge {
         name: String,
         keyFile: String,
         nohold: Boolean,
-        requirePin: Boolean,
-        pin: Int
+        password: String // empty = none
     ): Long
 
     external fun nativeStart(handle: Long, port: Int): Int

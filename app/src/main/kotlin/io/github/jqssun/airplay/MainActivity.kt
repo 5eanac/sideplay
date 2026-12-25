@@ -38,7 +38,6 @@ class MainActivity : ComponentActivity() {
     private var service: AirPlayService? = null
     val isInPip = mutableStateOf(false)
     private val logCallback: (String) -> Unit = { viewModel.addLog(it) }
-    private val pinCallback: (String?) -> Unit = { viewModel.showPin(it) }
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
@@ -46,7 +45,6 @@ class MainActivity : ComponentActivity() {
             service = svc
             svc.uiVisible = lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
             svc.logCallback = logCallback
-            svc.pinCallback = pinCallback
             viewModel.bindService(svc)
             if (viewModel.autoStart.value && svc.serverState.value == AirPlayService.ServerState.STOPPED) {
                 viewModel.startServer()
@@ -167,7 +165,6 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         service?.let {
             if (it.logCallback === logCallback) it.logCallback = null
-            if (it.pinCallback === pinCallback) it.pinCallback = null
         }
         unbindService(connection)
         super.onDestroy()

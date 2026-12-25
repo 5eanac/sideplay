@@ -6,6 +6,7 @@ import android.os.SystemClock
 import android.view.Surface
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import io.github.jqssun.airplay.AirPlayPassword
 import io.github.jqssun.airplay.Prefs
 import io.github.jqssun.airplay.ServerName
 import io.github.jqssun.airplay.audio.TrackInfo
@@ -39,9 +40,6 @@ class MainViewModel @Inject constructor(app: Application) : AndroidViewModel(app
 
     private val _connectionCount = MutableStateFlow(0)
     val connectionCount: StateFlow<Int> = _connectionCount.asStateFlow()
-
-    private val _pinCode = MutableStateFlow<String?>(null)
-    val pinCode: StateFlow<String?> = _pinCode.asStateFlow()
 
     private val _videoAspect = MutableStateFlow(16f / 9f)
     val videoAspect: StateFlow<Float> = _videoAspect.asStateFlow()
@@ -97,8 +95,8 @@ class MainViewModel @Inject constructor(app: Application) : AndroidViewModel(app
     private val _h265Enabled = MutableStateFlow(prefs.getBoolean(Prefs.H265_ENABLED, Prefs.DEF_H265_ENABLED))
     val h265Enabled: StateFlow<Boolean> = _h265Enabled.asStateFlow()
 
-    private val _requirePin = MutableStateFlow(prefs.getBoolean(Prefs.REQUIRE_PIN, Prefs.DEF_REQUIRE_PIN))
-    val requirePin: StateFlow<Boolean> = _requirePin.asStateFlow()
+    private val _requirePassword = MutableStateFlow(prefs.getBoolean(Prefs.REQUIRE_PASSWORD, Prefs.DEF_REQUIRE_PASSWORD))
+    val requirePassword: StateFlow<Boolean> = _requirePassword.asStateFlow()
 
     private val _keepScreenOn = MutableStateFlow(prefs.getBoolean(Prefs.KEEP_SCREEN_ON, Prefs.DEF_KEEP_SCREEN_ON))
     val keepScreenOn: StateFlow<Boolean> = _keepScreenOn.asStateFlow()
@@ -203,7 +201,20 @@ class MainViewModel @Inject constructor(app: Application) : AndroidViewModel(app
     fun setServerName(name: String) { _serverName.value = name; prefs.edit().putString(Prefs.SERVER_NAME, name).apply(); _applyByServerRestart() }
     fun setBootAutoStart(v: Boolean) { _bootAutoStart.value = v; prefs.edit().putBoolean(Prefs.BOOT_AUTO_START, v).apply() }
     fun setH265Enabled(v: Boolean) { _h265Enabled.value = v; prefs.edit().putBoolean(Prefs.H265_ENABLED, v).apply(); _applyByServerRestart() }
-    fun setRequirePin(v: Boolean) { _requirePin.value = v; prefs.edit().putBoolean(Prefs.REQUIRE_PIN, v).apply(); _applyByServerRestart() }
+
+    // a password is typed each time this is turned on, so there is never one on without a password
+    fun setPassword(password: String) {
+        if (!AirPlayPassword.isValid(password)) return
+        _requirePassword.value = true
+        prefs.edit().putString(Prefs.AIRPLAY_PASSWORD, password).putBoolean(Prefs.REQUIRE_PASSWORD, true).apply()
+        _applyByServerRestart()
+    }
+
+    fun clearPassword() {
+        _requirePassword.value = false
+        prefs.edit().remove(Prefs.AIRPLAY_PASSWORD).putBoolean(Prefs.REQUIRE_PASSWORD, false).apply()
+        _applyByServerRestart()
+    }
 
     // service binding
     fun bindService(svc: AirPlayService) {
@@ -255,15 +266,6 @@ class MainViewModel @Inject constructor(app: Application) : AndroidViewModel(app
 
     fun seekVideoBy(deltaMs: Long) {
         service?.seekVideoBy(deltaMs)
-    }
-
-    fun dismissPin() {
-        _pinCode.value = null
-        service?.acknowledgePin()
-    }
-
-    fun showPin(pin: String?) {
-        _pinCode.value = pin
     }
 
     fun updateFromService() {
