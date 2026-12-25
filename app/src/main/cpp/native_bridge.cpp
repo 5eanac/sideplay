@@ -373,6 +373,13 @@ Java_io_github_jqssun_airplay_bridge_NativeBridge_nativeSetDefaultStreamValues(
 }
 
 extern "C"
+JNIEXPORT void JNICALL
+Java_io_github_jqssun_airplay_bridge_NativeBridge_nativeSetOutputGain(
+        JNIEnv *env, jobject thiz, jfloat gain) {
+    audio_engine_set_output_gain(gain);
+}
+
+extern "C"
 JNIEXPORT jboolean JNICALL
 Java_io_github_jqssun_airplay_bridge_NativeBridge_nativeServerAudioStart(
         JNIEnv *env, jobject thiz, jlong handle) {

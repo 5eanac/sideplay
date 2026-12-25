@@ -121,6 +121,9 @@ set(BRIDGE_SOURCES
     ${CMAKE_CURRENT_SOURCE_DIR}/android_raop_callbacks.c
     ${CMAKE_CURRENT_SOURCE_DIR}/native_bridge.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/audio_engine.cpp
+    # used by patch 0010 (macOS Music)
+    ${CMAKE_CURRENT_SOURCE_DIR}/fairplay_v2.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/sdp_audio.c
 )
 
 # ---------- Final shared library ----------
