@@ -11,6 +11,10 @@
 
 class AudioOutput;
 
+// linear gain for devices with fixed system volume (e.g. Fire TV Stick over HDMI).
+// process wide so it survives output/engine rebuilds
+inline std::atomic<float> gOutputGain{1.0f};
+
 // https://github.com/google/oboe/wiki/TechNote_HowToAvoidCrashes#avoid-deleting-objects-that-are-used-by-callbacks
 /*
  * oboe data/error callbacks. oboe can invoke these even after stop()/close():
@@ -25,9 +29,10 @@ public:
     OboeCallbacks(std::shared_ptr<TimelineBuffer> timeline, std::shared_ptr<LogSink> log)
         : mTimeline(std::move(timeline)), mLog(std::move(log)) {}
 
-    oboe::DataCallbackResult onAudioReady(oboe::AudioStream *, void *audioData,
+    oboe::DataCallbackResult onAudioReady(oboe::AudioStream *stream, void *audioData,
                                           int32_t numFrames) override {
         mTimeline->read(static_cast<int16_t *>(audioData), numFrames);
+        applyGain(static_cast<int16_t *>(audioData), numFrames, stream->getChannelCount());
         return oboe::DataCallbackResult::Continue;
     }
 
@@ -36,6 +41,22 @@ public:
 private:
     friend class AudioOutput;
 
+    // ramps across the buffer so slider drags don't click; gain never exceeds 1
+    void applyGain(int16_t *pcm, int32_t frames, int32_t channels) {
+        const float target = gOutputGain.load(std::memory_order_relaxed);
+        if (target == 1.0f && mGain == 1.0f) return;
+        if (frames <= 0) return;
+        const float step = (target - mGain) / static_cast<float>(frames);
+        for (int32_t f = 0; f < frames; f++) {
+            mGain += step;
+            for (int32_t c = 0; c < channels; c++, pcm++) {
+                *pcm = static_cast<int16_t>(static_cast<float>(*pcm) * mGain);
+            }
+        }
+        mGain = target;
+    }
+
+    float mGain = 1.0f;  // audio callback thread only
     std::shared_ptr<TimelineBuffer> mTimeline;
     std::shared_ptr<LogSink> mLog;
     std::weak_ptr<AudioOutput> mOwner;

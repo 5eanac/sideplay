@@ -22,6 +22,9 @@ typedef struct LogSink LogSink;
  * see: https://github.com/google/oboe/blob/main/docs/GettingStarted.md#obtaining-optimal-latency */
 void audio_engine_set_default_stream_values(int sampleRate, int framesPerBurst);
 
+/* linear output gain 0..1, used when the system volume is fixed. global, any thread */
+void audio_engine_set_output_gain(float gain);
+
 /* change engine config; any thread */
 bool audio_engine_configure(AudioEngine *engine, int cushionMs, int percentilePct,
                             int oboeBufferFrames, bool forceSwAlac, bool realtimePriority,

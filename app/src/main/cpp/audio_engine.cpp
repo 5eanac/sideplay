@@ -222,6 +222,11 @@ void audio_engine_set_default_stream_values(int sampleRate, int framesPerBurst) 
     if (framesPerBurst > 0) oboe::DefaultStreamValues::FramesPerBurst = framesPerBurst;
 }
 
+void audio_engine_set_output_gain(float gain) {
+    gOutputGain.store(gain >= 0.0f && gain < 1.0f ? gain : (gain >= 1.0f ? 1.0f : 0.0f),
+                      std::memory_order_relaxed);
+}
+
 bool audio_engine_configure(AudioEngine *engine, int cushionMs, int percentilePct,
                             int oboeBufferFrames, bool forceSwAlac, bool realtimePriority,
                             bool lowLatency, bool benchmarkLog) {

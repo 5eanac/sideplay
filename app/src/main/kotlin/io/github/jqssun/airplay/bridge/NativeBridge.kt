@@ -36,6 +36,7 @@ object NativeBridge {
     external fun nativeGetServerName(handle: Long): String?
 
     external fun nativeSetDefaultStreamValues(sampleRate: Int, framesPerBurst: Int)
+    external fun nativeSetOutputGain(gain: Float)
     external fun nativeServerAudioConfigure(handle: Long, cushionMs: Int, percentilePct: Int,
                                             oboeBufferFrames: Int, forceSwAlac: Boolean,
                                             realtimePriority: Boolean, lowLatency: Boolean,

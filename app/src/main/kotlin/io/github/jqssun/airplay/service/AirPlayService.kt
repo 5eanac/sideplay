@@ -166,6 +166,9 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
     private var _preZeroIdx = -1
     @Volatile private var _senderFrac = -1f
     private var _volSyncTarget = -1f
+    // set once the system volume turns out to be fixed (Fire TV Stick); then we scale audio ourselves
+    @Volatile private var _softVolume = false
+    @Volatile private var _softVolumeDb = 0f
     private var _volSyncHint = 0
     private var _volSyncDir = 0
     private var _volSyncSteps = 0
@@ -648,6 +651,10 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
         _senderFrac = frac
         Log.d(TAG, "volume ${volume}dB, frac $frac")
         _mainHandler.post {
+            if (_softVolume || audioManager.isVolumeFixed) {
+                _applySoftVolume(volume)
+                return@post
+            }
             if (_volSyncTarget >= 0f) {
                 _volSyncStep()
                 return@post
@@ -659,11 +666,27 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
             if (idx != cur) {
                 _pendingVolEchoes++
                 audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, idx, 0)
+                // some devices ignore the call without reporting a fixed volume
+                if (audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) != idx) {
+                    _pendingVolEchoes--
+                    _preZeroIdx = -1
+                    _applySoftVolume(volume)
+                }
             }
         }
     }
 
+    private fun _applySoftVolume(db: Float) {
+        if (!_softVolume) log("System volume is fixed, adjusting volume in the app")
+        _softVolume = true
+        _softVolumeDb = db
+        val gain = SoftVolume.gain(db)
+        NativeBridge.nativeSetOutputGain(gain)
+        airPlayVideoPlayer.setGain(gain)
+    }
+
     override fun onClientVolume(): Float {
+        if (_softVolume || audioManager.isVolumeFixed) return _softVolumeDb
         val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
         val vol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
         val db = if (vol == 0) -144f else -30f + 30f * vol / max
@@ -729,6 +752,8 @@ class AirPlayService : LifecycleService(), RaopCallbackHandler, LogListener {
             _senderFrac = -1f
             _mainHandler.post {
                 _volSyncEnd()
+                // the next sender starts at full volume until it says otherwise
+                if (_softVolume) _applySoftVolume(0f)
                 if (_preZeroIdx >= 0) {
                     audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, _preZeroIdx, 0)
                     _preZeroIdx = -1

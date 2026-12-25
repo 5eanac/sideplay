@@ -34,6 +34,7 @@ class AirPlayVideoPlayer(private val context: Context) {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var player: ExoPlayer? = null
+    private var _gain = 1f
     // one h264/hevc retry per /play after a vp9 decoder failure
     private var _vp9Retried = false
     private var pendingSurface: Surface? = null
@@ -104,6 +105,7 @@ class AirPlayVideoPlayer(private val context: Context) {
         // recycling must not report the stopped sentinel: senders poll right after /play
         _stopInternal(reportStopped = false)
         val p = ExoPlayer.Builder(context).build().also {
+            it.volume = _gain
             it.addListener(_listener)
             pendingSurface?.let { s -> it.setVideoSurface(s) }
         }
@@ -129,6 +131,11 @@ class AirPlayVideoPlayer(private val context: Context) {
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     fun setScrubbing(enabled: Boolean) = mainHandler.post {
         player?.isScrubbingModeEnabled = enabled
+    }
+
+    fun setGain(gain: Float) = mainHandler.post {
+        _gain = gain
+        player?.volume = gain
     }
 
     fun setRate(rate: Float) = mainHandler.post {
