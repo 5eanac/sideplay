@@ -88,6 +88,11 @@ struct AudioEngine {
         }
     }
 
+    int flush() {
+        std::lock_guard<std::mutex> lk(mRebuildLock);
+        return mTimeline ? mTimeline->flush() : 0;
+    }
+
     // touches decoder: must not run concurrently with decode()
     void stop() {
         if (mOutput) mOutput->stop();
@@ -143,6 +148,9 @@ struct AudioEngine {
                                     mDecLatency, *mLog, mApplied->forceSwAlac,
                                     mApplied->realtimePriority, mApplied->lowLatency)};
             mRetryAtNs = mDecoder.decoder ? 0 : monoNs() + DECODER_RETRY_NS;
+            // music senders start and resume unevenly, so build more headroom for them.
+            // not for mirroring (AAC-ELD): it would put audio behind the picture
+            mTimeline->setMinCushionMs(ct == CT_ALAC ? MUSIC_MIN_CUSHION_MS : 0);
             // codec switch is definitely a discontinuity
             mTimeline->reanchorTracker();
         }
@@ -193,6 +201,7 @@ private:
         std::unique_ptr<Decoder> decoder;
     };
     CreatedDecoder mDecoder;
+    static constexpr int MUSIC_MIN_CUSHION_MS = 225;
     static constexpr int64_t DECODER_RETRY_NS = 1'000'000'000LL;
     int64_t mRetryAtNs = 0;  // earliest retry of failed decoder
 
@@ -245,6 +254,10 @@ bool audio_engine_start(AudioEngine *engine) {
 
 void audio_engine_pause(AudioEngine *engine) {
     if (engine) engine->pause();
+}
+
+int audio_engine_flush(AudioEngine *engine) {
+    return engine ? engine->flush() : 0;
 }
 
 bool audio_engine_get_debug(AudioEngine *engine, void *dst, size_t dstLen) {

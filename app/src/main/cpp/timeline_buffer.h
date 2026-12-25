@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -59,6 +60,22 @@ public:
         const size_t avail = w - r;
         if (n > avail) n = avail;
         mRead.store(r + n, std::memory_order_release);
+    }
+
+    // any thread: position the next written sample will get
+    size_t writePos() const { return mWrite.load(std::memory_order_acquire); }
+
+    // consumer: discard samples older than pos; no-op if already read past it
+    void skipTo(size_t pos) {
+        const size_t r = mRead.load(std::memory_order_relaxed);
+        // signed difference stays correct when 32-bit counters wrap
+        if (static_cast<ptrdiff_t>(pos - r) > 0) skip(pos - r);
+    }
+
+    // consumer: unread samples older than pos
+    size_t pendingBefore(size_t pos) const {
+        const ptrdiff_t n = static_cast<ptrdiff_t>(pos - mRead.load(std::memory_order_relaxed));
+        return n > 0 ? static_cast<size_t>(n) : 0;
     }
 
 private:
@@ -220,6 +237,11 @@ public:
     // producer: push samples
     void write(const int16_t *pcm, size_t samples, int64_t ptsNs) {
         if (samples == 0) return;
+        // packets already in flight when the sender flushed belong to the old audio
+        if (mDropLate.load(std::memory_order_acquire)) {
+            if (monoNs() < mDropUntilNs.load(std::memory_order_relaxed)) return;
+            mDropLate.store(false, std::memory_order_relaxed);
+        }
         // pts 0 = sender clock not NTP synced yet
         if (ptsNs == 0) {
             mRing.write(pcm, samples);
@@ -230,6 +252,11 @@ public:
         // consumer underran since last write: it already played the gap as real-time
         // silence, re-anchor so we don't also insert it here
         if (mUnderran.exchange(false, std::memory_order_relaxed)) {
+            mExpectedPtsNs = ptsNs;
+        }
+        // sender flushed: what follows is unrelated to what came before
+        if (mResync.exchange(false, std::memory_order_relaxed)) {
+            mTracker.reanchor();
             mExpectedPtsNs = ptsNs;
         }
         const int64_t gapNs = ptsNs - mExpectedPtsNs;
@@ -261,7 +288,22 @@ public:
     // consumer: pop frames*channels samples into out, silence-padded on underrun
     void read(int16_t *out, int32_t frames) {
         const size_t need = (size_t)frames * mChannels;
-        const size_t tuned = mTracker.target();
+        if (mFlushPending.exchange(false, std::memory_order_acquire)) {
+            const size_t pos = mFlushPos.load(std::memory_order_relaxed);
+            memset(out, 0, need * sizeof(int16_t));
+            if (!mPriming) {
+                // fade the next few ms to silence rather than cutting mid-wave
+                const size_t n = std::min({need, msToSamples(FADE_MS), mRing.pendingBefore(pos)});
+                ramp(out, mRing.read(out, n) / mChannels, 1.0f, 0.0f);
+            }
+            mRing.skipTo(pos);
+            mPriming = true;
+            mPrimeSilenceFrames = 0;
+            mAboveCapSinceNs = 0;
+            return;
+        }
+        const size_t tuned = std::max(mTracker.target(),
+                                      mMinCushion.load(std::memory_order_relaxed));
         const int64_t now = monoNs();
 
         // bound latency: cap tracks tuned cushion live so a calmed link sheds latency
@@ -303,9 +345,16 @@ public:
             }
             mPriming = false;
             mPrimeSilenceFrames = 0;
+            mFadeInLeft = msToSamples(FADE_MS) / mChannels;
         }
 
         const size_t got = mRing.read(out, need);
+        if (mFadeInLeft > 0) {
+            const size_t total = msToSamples(FADE_MS) / mChannels;
+            const size_t n = std::min(mFadeInLeft, got / mChannels);
+            ramp(out, n, 1.0f - (float)mFadeInLeft / total, 1.0f - (float)(mFadeInLeft - n) / total);
+            mFadeInLeft -= n;
+        }
         if (got < need) {
             memset(out + got, 0, (need - got) * sizeof(int16_t));
             mPriming = true;
@@ -322,6 +371,23 @@ public:
     // rebuild prebuffer cushion before resuming, e.g. after output stream restart;
     // must not run concurrently with read()
     void reprime() { mPriming = true; }
+
+    // sender asked to drop queued audio (pause, seek, skip). any thread, safe while
+    // streaming: the consumer does the discard on its next read(). returns ms dropped
+    int flush() {
+        const int ms = (int)(mRing.available() / mChannels * 1000 / mSampleRate);
+        mFlushPos.store(mRing.writePos(), std::memory_order_relaxed);
+        mFlushPending.store(true, std::memory_order_release);
+        mResync.store(true, std::memory_order_relaxed);
+        mDropUntilNs.store(monoNs() + LATE_PACKET_NS, std::memory_order_relaxed);
+        mDropLate.store(true, std::memory_order_release);
+        return ms;
+    }
+
+    // lowest cushion to build before playing, on top of what the tuner asks for. any thread
+    void setMinCushionMs(int ms) {
+        mMinCushion.store(msToSamples(ms), std::memory_order_relaxed);
+    }
 
     // drop buffered audio + rebuild cushion, so resume after pause doesn't play stale
     // tail; only while output callback is stopped (skip() is consumer-side)
@@ -346,6 +412,19 @@ public:
 
 private:
 
+    size_t msToSamples(int ms) const {
+        return (size_t)mSampleRate * ms / 1000 * mChannels;
+    }
+
+    // linear gain ramp over interleaved frames
+    void ramp(int16_t *pcm, size_t frames, float from, float to) const {
+        const float step = frames > 0 ? (to - from) / (float)frames : 0.0f;
+        for (size_t f = 0; f < frames; f++) {
+            const float g = from + step * (float)f;
+            for (int c = 0; c < mChannels; c++, pcm++) *pcm = (int16_t)((float)*pcm * g);
+        }
+    }
+
     // latency ceiling for cushion: 2x, but never below TRIM_FLOOR_MS so tiny cushion
     // still gets slack before a trim (trim costs a glitch)
     size_t capOf(size_t cushionSamples) const {
@@ -362,6 +441,8 @@ private:
         }
     }
 
+    static constexpr int FADE_MS = 30;                   // fade out on flush, fade in on start
+    static constexpr int64_t LATE_PACKET_NS = 100'000'000LL; // discard window after a flush
     static constexpr int64_t SLACK_NS = 10'000'000LL;    // ignore <10ms gaps (NTP shift, rounding)
     static constexpr int64_t MAX_GAP_NS = 750'000'000LL; // >750ms = discontinuity, re-anchor
     static constexpr int TRIM_FLOOR_MS = 30;             // min trim point even for tiny cushion
@@ -380,6 +461,13 @@ private:
     int64_t mLastTrimBlockNs = 0;        // consumer-only: last trim/underrun time (trim throttle)
     int64_t mAboveCapSinceNs = 0;        // consumer-only: when backlog first exceeded cap (0 = under)
     std::atomic<bool> mUnderran{false};  // consumer->producer: underrun happened
+    std::atomic<size_t> mFlushPos{0};    // flush->consumer: discard up to here
+    std::atomic<bool> mFlushPending{false};
+    std::atomic<bool> mResync{false};    // flush->producer: restart pts tracking
+    std::atomic<bool> mDropLate{false};  // flush->producer: discard late packets
+    std::atomic<int64_t> mDropUntilNs{0};
+    std::atomic<size_t> mMinCushion{0};  // samples
+    size_t mFadeInLeft = 0;              // consumer-only: frames of fade-in still to apply
 
     int64_t mExpectedPtsNs = 0;          // presentation time expected at write head
 };
